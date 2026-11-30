@@ -15,6 +15,8 @@ export default ({ mode }) => ({
         port: 8080,
         proxy: {
             '/api': 'http://localhost:5000',
+            '/locale': 'http://localhost:5000',
+            '/images': 'http://localhost:5000',
         },
     },
     define: {
