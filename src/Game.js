@@ -1,5 +1,6 @@
 ﻿import { controls } from "./Controls";
 import { utils, _T } from "./Platform";
+import { portalLoginMessage } from "./PortalLogin";
 import "./Game.css";
 
 class Sprite {
@@ -43,6 +44,8 @@ var backgammon = (() => {
     let pollStateEnabled = false;
 
     let currentUser;
+    let loginError;
+    let suppressSavedTicket = false;
     let photos = {};
     let guestMode = false;
 
@@ -51,7 +54,7 @@ var backgammon = (() => {
     let endGameClicked = false;
     let giveUpClicked = false;
 
-    let version = "2.1.11";
+    let version = "2.2.0";
 
     let dirty;
 
@@ -869,9 +872,14 @@ var backgammon = (() => {
             handleError);
     };
 
-    const login = (name) => {
+    const login = (name, fromPortal = false) => {
         const token = utils.get_authentication_token();
         if (!name || name.length == 0 || !token) {
+            if (fromPortal) {
+                loginError = portalLoginMessage("missingSession", utils.get_locale());
+                render();
+                return;
+            }
             handleError("Authentication is required to play with this name.");
             return;
         }
@@ -890,10 +898,19 @@ var backgammon = (() => {
                 setState(loginModel.state);
                 if (loginModel.ticket && loginModel.ticket.length > 0) {
                     setTicket(loginModel.ticket);
+                    if (fromPortal) suppressSavedTicket = false;
+                }
+                else if (fromPortal) {
+                    loginError = portalLoginMessage("noTicket", utils.get_locale());
                 }
                 render();
             },
             (errMsg) => {
+                if (fromPortal) {
+                    loginError = _T(errMsg);
+                    render();
+                    return;
+                }
                 handleError(errMsg);
             });
     };
@@ -1012,7 +1029,7 @@ var backgammon = (() => {
     // rendering
 
     const renderBoardFull = (parent, ignoreToken) => {
-        if (ignoreToken || !currentUser) {
+        if (ignoreToken || !currentUser || loginError) {
             controls.create(parent, "p", undefined, _T("INFO_BOARD_FULL"));
             controls.createButton(parent, _T("BUTTON_GUEST_VIEW"), () => window.open(`${window.location.pathname}?guest`, "_blank"));
             setActive(false);
@@ -1271,8 +1288,11 @@ var backgammon = (() => {
                 }
                 else {
                     renderLogin(divMain);
-                    controls.createDiv(divMain, "error").id = "login-error-id";
                 }
+                const error = controls.createDiv(divMain, "error");
+                error.id = "login-error-id";
+                error.setAttribute("role", "alert");
+                if (loginError) error.textContent = loginError;
                 controls.createButton(divMain, _T("BUTTON_COMPUTER_GAME"), () => onStartComputerGame());
                 renderCopyright(divMain);
             }
@@ -1443,7 +1463,23 @@ var backgammon = (() => {
             utils.debug("DEBUG enabled.");
         }
         embedded = params.has("embedded");
-        ticket = getTicket();
+        if (params.has("portal-login")) {
+            window.history.replaceState(null, "", window.location.pathname);
+            suppressSavedTicket = true;
+            const name = utils.get_session_storage("backgammon-portal-login-name");
+            utils.remove_session_storage("backgammon-portal-login-name");
+            if (!name || !currentUser || !utils.get_authentication_token()) {
+                loginError = portalLoginMessage("missingSession", utils.get_locale());
+            }
+            else if (name.toLowerCase() !== currentUser.name.toLowerCase()) {
+                loginError = portalLoginMessage("wrongAccount", utils.get_locale());
+            }
+            else {
+                login(name, true);
+                return;
+            }
+        }
+        ticket = suppressSavedTicket ? undefined : getTicket();
         if (params.has("guest")) {
             guestMode = true;
         }
@@ -1596,6 +1632,7 @@ var backgammon = (() => {
         const inputUsername = document.getElementById("username-id");
         const name = inputUsername.value.trim();
         if (name.length > 0) {
+            loginError = undefined;
             disablePollState();
             let token = utils.get_authentication_token();
             if (!token) {
@@ -1614,17 +1651,19 @@ var backgammon = (() => {
                     }
                     setState(loginModel.state);
                     if (loginModel.isAuthenticationRequired) {
-                        document.getElementById("login-error-id").textContent = "Authentication is required to play with this name.";
-                        enablePollState();
+                        utils.set_session_storage("backgammon-portal-login-name", name);
+                        window.location.href = `/desktop/?return=backgammon&username=${encodeURIComponent(name)}`;
                         return;
                     }
                     else if (loginModel.ticket && loginModel.ticket.length > 0) {
                         setTicket(loginModel.ticket);
+                        suppressSavedTicket = false;
                     }
                     render();
                 },
                 (errMsg) => {
-                    document.getElementById("login-error-id").textContent = _T(errMsg);
+                    loginError = _T(errMsg);
+                    document.getElementById("login-error-id").textContent = loginError;
                     enablePollState();
                 });
         }
