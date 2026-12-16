@@ -6,7 +6,11 @@ TsBackgammon is a browser-based Backgammon game migrated from MynaAPIServer. The
 
 Choose **Computer game**, or enter a name to join the shared multiplayer game. Roll the dice and select or drag a checker to a highlighted destination; double-click a checker to bear it off. Use **Continue** when no moves are available, or **Give up** to resign. The server enforces moves and supplies the computer's move tree.
 
-The shared game requires a running MynaAPIServer. Names requiring authentication need an existing portal session; this standalone client does not redirect to the portal to sign in. The help button uses the server's localized instructions.
+The shared game requires a running MynaAPIServer. If a name requires authentication,
+the game opens TsMynaPortal at `/desktop/?return=backgammon` in the same tab.
+After sign-in it returns to `/backgammon/` and joins automatically only if the
+signed-in account matches the requested name. A different account produces an
+error without joining. The help button uses the server's localized instructions.
 
 ## Development
 
@@ -15,6 +19,10 @@ Use Node.js 24. Run `npm ci` to install dependencies and `npm start` to start th
 Run `npm test` for integration helper tests, `npm run typecheck` to type-check the TypeScript integration code, and `npm run build` to generate the static site in `dist`. The migrated JavaScript gameplay is not type-checked.
 
 Deploy `dist` with the MynaAPIServer `/api/backgammon` and `/api/pwdman` endpoints and its `/locale` resources available at the same origin.
+For portal sign-in, deploy the game at `/backgammon/` and a compatible
+TsMynaPortal at `/desktop/` on the same origin (including the port). Local testing
+also requires a single origin that proxies both Vite applications; opening them
+on separate ports directly does not share the login session.
 
 The **Build TsBackgammon** GitHub Actions workflow can be run manually to build the application and download the `dist` artifact.
 
