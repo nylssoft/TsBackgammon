@@ -2,6 +2,7 @@
 import { utils, _T } from "./Platform";
 import { portalLoginMessage } from "./PortalLogin";
 import { gameModeMessage } from "./GameMode";
+import { getHelpText } from "./Help";
 import { resolveBoardGesture } from "./BoardInteraction";
 import { preserveBoardViewport } from "./BoardViewport";
 import "bootstrap/dist/css/bootstrap.min.css";
@@ -1768,18 +1769,7 @@ var backgammon = (() => {
             const mdDiv = controls.createDiv(contentDiv, "text-break");
             controls.create(contentDiv, "p", "small text-body-secondary mt-3 mb-2",
                 `${_T("TEXT_COPYRIGHT_YEAR")} ${_T("COPYRIGHT")}`);
-            utils.fetch_api_call(`/api/pwdman/markdown/help-backgammon?locale=${encodeURIComponent(utils.get_locale())}`, undefined,
-                (html) => {
-                    if (utils.is_debug()) utils.debug("HELP RETRIEVED");
-                    mdDiv.innerHTML = html;
-                },
-                (error) => {
-                    console.error(error);
-                    mdDiv.textContent = error;
-                    mdDiv.className = "alert alert-danger";
-                    mdDiv.setAttribute("role", "alert");
-                }
-            );
+            mdDiv.innerHTML = getHelpText(utils.get_locale());
             helpDiv.showModal();
             controls.createButton(contentDiv, _T("BUTTON_OK"), () => onUpdateHelp(false)).focus();
         }

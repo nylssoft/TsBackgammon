@@ -33,7 +33,8 @@ The shared game requires a running MynaAPIServer. If a name requires authenticat
 the game opens TsMynaPortal at `/desktop/?return=backgammon` in the same tab.
 After sign-in it returns to `/backgammon/` and joins automatically only if the
 signed-in account matches the requested name. A different account produces an
-error without joining. The help button uses the server's localized instructions.
+error without joining. The help dialog contains bundled German and English
+instructions, selected using the current language.
 
 ## Development
 
@@ -46,6 +47,8 @@ For portal sign-in, deploy the game at `/backgammon/` and a compatible
 TsMynaPortal at `/desktop/` on the same origin (including the port). Local testing
 also requires a single origin that proxies both Vite applications; opening them
 on separate ports directly does not share the login session.
+On startup, Backgammon uses the portal's current language from the same tab and
+origin; without it, the existing saved-language and browser-language fallbacks apply.
 
 The **Build TsBackgammon** GitHub Actions workflow can be run manually to build the application and download the `dist` artifact.
 

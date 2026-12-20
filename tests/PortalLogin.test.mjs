@@ -88,9 +88,10 @@ test("startup hides login until Multiplayer is chosen, Back returns, and the sam
     window.sessionStorage.values.clear();
     window.localStorage.values.clear();
     window.location.href = "/backgammon/";
+    let locale = "de-DE";
+    t.mock.method(utils, "get_locale", () => locale);
     t.mock.method(utils, "fetch_api_call", (url, _init, resolve) => {
         if (url === "api/backgammon/model") resolve({ state: 1, allUsers: [], isBoardFull: false });
-        else if (url.startsWith("/api/pwdman/markdown/")) resolve("<p>Help</p>");
         else assert.fail(`Unexpected request: ${url}`);
     });
     backgammon.renderInit();
@@ -115,7 +116,20 @@ test("startup hides login until Multiplayer is chosen, Back returns, and the sam
     const dialog = find(document.body, element => element.tagName === "DIALOG");
     assert.equal(dialog.open, true);
     assert.ok(find(dialog, element => element.textContent === "TEXT_COPYRIGHT_YEAR COPYRIGHT"));
+    const helpText = find(dialog, element => element.className === "text-break").innerHTML;
+    assert.match(helpText, /Hilfe für Backgammon/);
+    assert.match(helpText, /https:\/\/www\.bkgm\.com\/rules\/German\/rules\.html/);
+    assert.match(helpText, /Spielbrett vergrößern/);
     dialog.listeners.cancel({ preventDefault() {} });
+    assert.equal(find(document.body, element => element.tagName === "DIALOG"), undefined);
+    locale = "en-US";
+    find(document.body, element => element["aria-label"] === "BUTTON_HELP").listeners.click();
+    const englishDialog = find(document.body, element => element.tagName === "DIALOG");
+    const englishText = find(englishDialog, element => element.className === "text-break").innerHTML;
+    assert.match(englishText, /Backgammon help/);
+    assert.match(englishText, /https:\/\/bkgm\.com\/rules\.html/);
+    assert.match(englishText, /Zoom board/);
+    englishDialog.listeners.keydown({ key: "Escape", preventDefault() {} });
     assert.equal(find(document.body, element => element.tagName === "DIALOG"), undefined);
 });
 
@@ -289,7 +303,6 @@ test("computer play needs no login on a full board and scaled pointer input pres
             game.board.currentRollNumbers = [];
             resolve(game);
         }
-        else if (url.startsWith("/api/pwdman/markdown/")) resolve("<p>Help</p>");
         else assert.fail(`Unexpected request: ${url}`);
     });
     backgammon.renderInit();
