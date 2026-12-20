@@ -1,6 +1,8 @@
 ﻿import { controls } from "./Controls";
 import { utils, _T } from "./Platform";
 import { portalLoginMessage } from "./PortalLogin";
+import { gameModeMessage } from "./GameMode";
+import "bootstrap/dist/css/bootstrap.min.css";
 import "./Game.css";
 
 class Sprite {
@@ -48,13 +50,12 @@ var backgammon = (() => {
     let suppressSavedTicket = false;
     let photos = {};
     let guestMode = false;
+    let multiplayerSelected = false;
 
     let helpDiv;
 
     let endGameClicked = false;
     let giveUpClicked = false;
-
-    let version = "2.2.0";
 
     let dirty;
 
@@ -152,7 +153,7 @@ var backgammon = (() => {
         console.error(err);
         let error = document.getElementById("game-error");
         if (!error) {
-            error = controls.create(document.body, "p", "error");
+            error = controls.create(document.body, "p", "text-warning mt-3");
             error.id = "game-error";
             error.setAttribute("role", "alert");
         }
@@ -195,7 +196,7 @@ var backgammon = (() => {
     };
 
     const enablePollState = () => {
-        if (!pollStateEnabled) {
+        if (!pollStateEnabled && !helpDiv?.open && !computerGame) {
             if (utils.is_debug()) utils.debug("POLL STATE ENABLED.");
             pollStateEnabled = true;
         }
@@ -260,11 +261,11 @@ var backgammon = (() => {
 
     const setActive = (isActive) => {
         if (!embedded) {
-            document.body.className = isActive ? "active-background" : "inactive-background";
+            document.body.className = `bg-success ${isActive ? "bg-opacity-75" : "bg-opacity-25"} text-body p-2 p-md-3`;
         }
         const canvas = document.getElementById("player-canvas-id");
         if (canvas) {
-            canvas.classList.toggle("hide", !isActive);
+            canvas.classList.toggle("d-none", !isActive);
         }
     };
 
@@ -303,7 +304,7 @@ var backgammon = (() => {
                             controls.create(pConfirmNextGame, "p", undefined, _T("INFO_WAIT_CONFIRMATION"));
                         }
                         else {
-                            controls.create(pConfirmNextGame, "span", "confirmation", _T("INFO_QUESTION_NEXT_GAME"));
+                            controls.create(pConfirmNextGame, "span", "me-2", _T("INFO_QUESTION_NEXT_GAME"));
                             controls.createButton(pConfirmNextGame, _T("BUTTON_YES"), () => btnConfirmNextGame_click(true));
                             controls.createButton(pConfirmNextGame, _T("BUTTON_NO"), () => btnConfirmNextGame_click(false));
                             isActive = true;
@@ -380,16 +381,16 @@ var backgammon = (() => {
         gameOverMaxSpeed = Math.floor(canvas.height / 100);
     };
 
-    const calculatePointWidth = () => {
-        const xmin = utils.is_mobile() ? 330 : 400;
-        const w = Math.max(xmin, Math.min(window.innerHeight - 100, window.innerWidth - 100));
+    const calculatePointWidth = (canvas) => {
+        const w = Math.min(canvas.parentElement.clientWidth, window.innerWidth - 16,
+            Math.max(240, window.innerHeight - 260), 900);
         setPointWidth(w);
     };
 
     const setPointWidth = (w) => {
-        gapCheckers = utils.is_mobile() ? 2 : 7;
-        pointWidth = Math.floor(w / 14);
-        checkerRadius = Math.floor(pointWidth / 2) - gapCheckers;
+        pointWidth = Math.max(4, Math.floor((w - 2) / (14 + 2 / 3)));
+        gapCheckers = Math.max(2, Math.floor(pointWidth / 8));
+        checkerRadius = Math.max(1, Math.floor(pointWidth / 2) - gapCheckers);
         pointHeight = 5 * checkerRadius * 2;
         gapPointHeight = 4 * checkerRadius;
         checkerOverlay = Math.floor(checkerRadius / 2);
@@ -397,11 +398,21 @@ var backgammon = (() => {
         borderHeight = borderWidth;
     };
 
+    const getCanvasPoint = (evt) => {
+        const canvas = evt.currentTarget;
+        const rect = canvas.getBoundingClientRect();
+        return {
+            x: (evt.clientX - rect.left) * canvas.width / rect.width,
+            y: (evt.clientY - rect.top) * canvas.height / rect.height,
+        };
+    };
+
     const getPositionFromEvent = (evt) => {
-        if (evt.offsetY > borderHeight && evt.offsetY < pointHeight * 2 + gapPointHeight + borderHeight) {
-            if (evt.offsetX > borderWidth && evt.offsetX < borderWidth + 13 * pointWidth) {
-                let x = Math.floor((evt.offsetX - borderWidth) / pointWidth);
-                let y = Math.floor((evt.offsetY - borderHeight) / pointHeight);
+        const point = getCanvasPoint(evt);
+        if (point.y > borderHeight && point.y < pointHeight * 2 + gapPointHeight + borderHeight) {
+            if (point.x > borderWidth && point.x < borderWidth + 13 * pointWidth) {
+                let x = Math.floor((point.x - borderWidth) / pointWidth);
+                let y = Math.floor((point.y - borderHeight) / pointHeight);
                 let pos;
                 if (isBlackPlayer()) {
                     if (x >= 7 && x <= 12) {
@@ -447,7 +458,7 @@ var backgammon = (() => {
                 }
                 return pos;
             }
-            else if (evt.offsetX > borderWidth + 13 * pointWidth) {
+            else if (point.x > borderWidth + 13 * pointWidth) {
                 return -2; // off board
             }
         }
@@ -715,7 +726,7 @@ var backgammon = (() => {
 
     const draw = () => {
         window.requestAnimationFrame(draw);
-        if (computerGame && computerActionCount > 0) {
+        if (computerGame && !helpDiv?.open && computerActionCount > 0) {
             computerActionCount -= 1;
             if (computerActionCount === 0) {
                 onComputerAction();
@@ -781,7 +792,7 @@ var backgammon = (() => {
                 !isPlaying() ||
                 !isActivePlayer() ||
                 !model.board.gameStarted;
-            giveup.classList.toggle("hide", hide);
+            giveup.classList.toggle("d-none", hide);
         }
     };
 
@@ -794,7 +805,7 @@ var backgammon = (() => {
                 !model.board.gameStarted ||
                 model.board.currentRollNumbers.length == 0 ||
                 model.board.moves.length > 0;
-            skip.classList.toggle("hide", hide);
+            skip.classList.toggle("d-none", hide);
         }
     };
 
@@ -807,7 +818,7 @@ var backgammon = (() => {
     const updateRollButton = () => {
         const roll = document.getElementById("rollbutton");
         if (roll) {
-            roll.classList.toggle("hide", !canRollDice());
+            roll.classList.toggle("d-none", !canRollDice());
         }
     };
 
@@ -1046,28 +1057,38 @@ var backgammon = (() => {
         }
     };
 
-    const renderUserList = (parent) => {
+    const renderHeader = (parent) => {
         if (!embedded) {
-            const helpImg = controls.createImg(parent, "help-button", 24, 24, new URL("./assets/help.png", import.meta.url).href, _T("BUTTON_HELP"));
-            helpImg.addEventListener("click", () => onUpdateHelp(true));
+            const header = controls.createDiv(parent, "d-flex flex-wrap align-items-center gap-2 mb-3");
+            controls.create(header, "h1", "h4 mb-0 me-auto", _T("HEADER_BACKGAMMON"));
+            controls.createImageButton(header, _T("BUTTON_HELP"), () => onUpdateHelp(true),
+                new URL("./assets/help.png", import.meta.url).href, 24);
         }
+    };
+
+    const renderUserList = (parent, showPlayers = true) => {
+        renderHeader(parent);
         // draw sample board
-        setPointWidth(utils.is_mobile() ? 330 : 400);
-        const sampleCanvas = controls.create(parent, "canvas", "sample-playground");
+        const boardContainer = controls.createDiv(parent, "d-flex justify-content-center mb-3");
+        const sampleCanvas = controls.create(boardContainer, "canvas", "img-fluid d-block");
+        sampleCanvas.id = "sample-playground-id";
+        sampleCanvas.setAttribute("role", "img");
+        sampleCanvas.setAttribute("aria-label", _T("HEADER_BACKGAMMON"));
+        calculatePointWidth(sampleCanvas);
         updateCanvasWidthAndHeight(sampleCanvas);
         const ctx = sampleCanvas.getContext("2d");
         drawBoard(ctx, []);
         // render content area        
-        const divContent = controls.createDiv(parent, "content");
-        if (model.allUsers.length > 0) {
+        const divContent = controls.createDiv(parent);
+        if (showPlayers && model.allUsers.length > 0) {
             controls.create(divContent, "p", undefined, _T("LABEL_LOGGED_IN_PLAYERS"));
-            const ul = controls.create(divContent, "ul");
+            const ul = controls.create(divContent, "ul", "list-unstyled");
             let idx = 1;
             model.allUsers.forEach((user) => {
-                const li = controls.create(ul, "li");
-                const img = controls.createImg(li, "player-img", 45, 45, undefined, user.name);
+                const li = controls.create(ul, "li", "d-flex align-items-center gap-2 mb-2 text-break");
+                const img = controls.createImg(li, "rounded-circle", 45, 45, undefined, user.name);
                 updatePhoto(img, user.name, idx == 1 ? 2 : 1);
-                controls.create(li, "span", undefined, user.name).style.marginLeft = "10pt";
+                controls.create(li, "span", undefined, user.name);
                 idx++;
             });
         }
@@ -1077,28 +1098,53 @@ var backgammon = (() => {
         setActive(true);
         if (!currentUser) {
             controls.create(parent, "p", undefined, _T("INFO_YOU_CAN_PLAY"));
-            const label = controls.createLabel(parent, undefined, _T("LABEL_NAME"));
+            const login = controls.createDiv(parent, "row g-2 align-items-end mb-3");
+            const field = controls.createDiv(login, "col-12 col-sm-6 col-lg-4");
+            const label = controls.createLabel(field, "form-label", _T("LABEL_NAME"));
             label.htmlFor = "username-id";
-            const inputUsername = controls.createInputField(parent, _T("TEXT_NAME"), btnLogin_click, "username-input", 20, 32);
+            const inputUsername = controls.createInputField(field, _T("TEXT_NAME"), btnLogin_click, "form-control", 20, 32);
             inputUsername.placeholder = _T("TEXT_NAME");
             inputUsername.id = "username-id";
             if (!utils.is_mobile()) {
                 inputUsername.focus();
             }
-            controls.createButton(parent, _T("BUTTON_LOGIN"), btnLogin_click);
+            controls.createButton(controls.createDiv(login, "col-12 col-sm-auto"), _T("BUTTON_LOGIN"), btnLogin_click);
         }
         else {
-            const parentdiv = controls.create(parent, "p");
+            const parentdiv = controls.createDiv(parent);
             controls.create(parentdiv, "p", undefined, _T("INFO_YOU_CAN_PLAY_1", currentUser.name));
-            const inputUsername = controls.createInputField(parentdiv, _T("TEXT_NAME"), btnLogin_click, "hide", 20, 32);
+            const inputUsername = controls.createInputField(parentdiv, _T("TEXT_NAME"), btnLogin_click, "d-none", 20, 32);
             inputUsername.value = currentUser.name;
             inputUsername.id = "username-id";
             controls.createButton(parentdiv, _T("BUTTON_PLAY_WITH"), btnLogin_click);
         }
     };
 
+    const renderGameModes = (parent) => {
+        setActive(true);
+        controls.create(parent, "h2", "h5 mb-3", gameModeMessage("choose", utils.get_locale()));
+        const row = controls.createDiv(parent, "row g-3 mb-3");
+        for (const mode of ["computer", "multiplayer"]) {
+            const body = controls.createDiv(controls.createDiv(controls.createDiv(row, "col-12 col-md-6"),
+                "card h-100"), "card-body d-flex flex-column");
+            const title = mode === "computer" ? _T("BUTTON_COMPUTER_GAME") : gameModeMessage("multiplayer", utils.get_locale());
+            controls.create(body, "h3", "card-title h5", title);
+            controls.create(body, "p", "card-text", gameModeMessage(
+                mode === "computer" ? "computerDescription" : "multiplayerDescription", utils.get_locale()));
+            const button = controls.createButton(body, title, () => {
+                loginError = undefined;
+                if (mode === "computer") onStartComputerGame();
+                else {
+                    multiplayerSelected = true;
+                    render();
+                }
+            }, undefined, "btn btn-primary mt-auto align-self-start");
+            button.id = `backgammon-mode-${mode}`;
+        }
+    };
+
     const renderWaitForUsers = (parent) => {
-        controls.create(parent, "p", "activity", _T("INFO_WAIT_FOR_OTHER_PLAYER"));
+        controls.create(parent, "p", "text-body-secondary", _T("INFO_WAIT_FOR_OTHER_PLAYER"));
         setActive(false);
     };
 
@@ -1116,15 +1162,15 @@ var backgammon = (() => {
         if (model && model.board) {
             const opponent = document.getElementById("opponent-player-id");
             const current = document.getElementById("current-player-id");
-            current.className = "playername-white";
-            opponent.className = "playername-black";
+            current.className = "fw-bold text-light text-break";
+            opponent.className = "fw-bold text-danger-emphasis text-break";
             if (isBlackPlayer()) {
-                current.className = "playername-black";
-                opponent.className = "playername-white";
+                current.className = "fw-bold text-danger-emphasis text-break";
+                opponent.className = "fw-bold text-light text-break";
             }
             else {
-                current.className = "playername-white";
-                opponent.className = "playername-black";
+                current.className = "fw-bold text-light text-break";
+                opponent.className = "fw-bold text-danger-emphasis text-break";
             }
             if (model.currentUser) {
                 opponent.textContent = getOpponentPlayer();
@@ -1135,17 +1181,17 @@ var backgammon = (() => {
                 current.textContent = model.board.whitePlayer;
             }
         }
-        controls.create(parent, "p").id = "message-id";
-        controls.create(parent, "p").id = "confirmnextgame";
+        controls.create(parent, "p", "w-100 mb-1").id = "message-id";
+        controls.createDiv(parent, "w-100").id = "confirmnextgame";
         if (endGameClicked) {
-            controls.create(parent, "span", "confirmation", _T("INFO_REALLY_LOGOUT"));
+            controls.create(parent, "span", "w-100", _T("INFO_REALLY_LOGOUT"));
             controls.createButton(parent, _T("BUTTON_YES"), btnEndGame_click, "EndGameYes");
             controls.createButton(parent, _T("BUTTON_NO"), btnEndGame_click, "EndGameNo");
             setActive(true);
             return true;
         }
         if (giveUpClicked) {
-            controls.create(parent, "span", "confirmation", _T("INFO_REALLY_GIVE_UP"));
+            controls.create(parent, "span", "w-100", _T("INFO_REALLY_GIVE_UP"));
             controls.createButton(parent, _T("BUTTON_YES"), btnGiveUp_click, "GiveUpYes");
             controls.createButton(parent, _T("BUTTON_NO"), btnGiveUp_click, "GiveUpNo");
             setActive(true);
@@ -1161,23 +1207,22 @@ var backgammon = (() => {
         return false;
     };
 
-    const renderCopyright = (parent) => {
+    const renderFooter = (parent) => {
         if (embedded) return;
-        const div = controls.createDiv(parent);
-        controls.create(div, "span", "copyright", `${_T("HEADER_BACKGAMMON")} ${version}. ${_T("TEXT_COPYRIGHT_YEAR")} `);
-        controls.create(div, "span", "copyright", _T("COPYRIGHT"));
+        const div = controls.createDiv(parent, "d-flex flex-wrap align-items-center gap-2 mt-3");
+        controls.create(div, "small", "text-body-secondary", `${_T("HEADER_BACKGAMMON")} v${APP_VERSION}`);
         if (ticket || computerGame) {
             if (!model.board && !computerGame) {
-                controls.createButton(div, _T("BUTTON_LOGOUT"), btnLogout_click, "Logout", "logout-button");
+                controls.createButton(div, _T("BUTTON_LOGOUT"), btnLogout_click, "Logout", "btn btn-outline-light btn-sm");
             }
             else {
-                controls.createButton(div, _T("BUTTON_LOGOUT"), btnEndGame_click, "EndGame", "logout-button");
+                controls.createButton(div, _T("BUTTON_LOGOUT"), btnEndGame_click, "EndGame", "btn btn-outline-light btn-sm");
             }
         }
     };
 
     const renderPlayerCanvas = (parent, isBlackPlayer) => {
-        const canvas = controls.create(parent, "canvas", "player-canvas hide");
+        const canvas = controls.create(parent, "canvas", "d-none flex-shrink-0");
         canvas.width = 45;
         canvas.height = 45;
         canvas.id = "player-canvas-id";
@@ -1193,7 +1238,7 @@ var backgammon = (() => {
     };
 
     const renderMainPage = (parent) => {
-        calculatePointWidth();
+        renderHeader(parent);
         let playerTop;
         let playerBottom;
         if (model.currentUser) {
@@ -1204,29 +1249,33 @@ var backgammon = (() => {
             playerTop = model.board.blackPlayer;
             playerBottom = model.board.whitePlayer;
         }
-        const playerTopDiv = controls.createDiv(parent, "player-top");
-        const topImg = controls.createImg(playerTopDiv, "player-img", 45, 45, undefined, playerTop);
+        const playerTopDiv = controls.createDiv(parent, "d-flex align-items-center justify-content-center gap-2 mb-2");
+        const topImg = controls.createImg(playerTopDiv, "rounded-circle", 45, 45, undefined, playerTop);
         updatePhoto(topImg, playerTop, playerTop === model.board.blackPlayer ? 1 : 2);
-        const canvas = controls.create(parent, "canvas");
+        const boardContainer = controls.createDiv(parent, "d-flex justify-content-center mb-2");
+        const canvas = controls.create(boardContainer, "canvas", "backgammon-board img-fluid d-block");
         controls.createSpan(playerTopDiv).id = "opponent-player-id";
         canvas.id = "playground-id";
+        canvas.setAttribute("aria-label", _T("HEADER_BACKGAMMON"));
+        calculatePointWidth(canvas);
         updateCanvasWidthAndHeight(canvas);
-        canvas.addEventListener("mousedown", onCanvasMouseDown);
-        canvas.addEventListener("mouseup", onCanvasMouseUp);
-        canvas.addEventListener("mousemove", onCanvasMouseMove);
-        canvas.addEventListener("mouseleave", onCanvasMouseLeave);
+        canvas.addEventListener("pointerdown", onCanvasPointerDown);
+        canvas.addEventListener("pointerup", onCanvasPointerUp);
+        canvas.addEventListener("pointermove", onCanvasPointerMove);
+        canvas.addEventListener("pointerleave", onCanvasPointerLeave);
+        canvas.addEventListener("pointercancel", onCanvasPointerCancel);
         canvas.addEventListener("dblclick", onCanvasDoubleClick);
-        const playerBottomDiv = controls.createDiv(parent, "player-bottom");
+        const playerBottomDiv = controls.createDiv(parent, "d-flex align-items-center justify-content-center gap-2 mb-2");
         renderPlayerCanvas(playerBottomDiv, playerBottom === model.board.blackPlayer);
-        const bottomImg = controls.createImg(playerBottomDiv, "player-img", 45, 45, undefined, playerBottom);
+        const bottomImg = controls.createImg(playerBottomDiv, "rounded-circle", 45, 45, undefined, playerBottom);
         updatePhoto(bottomImg, playerBottom, playerTop === model.board.blackPlayer ? 2 : 1);
         controls.createSpan(playerBottomDiv).id = "current-player-id";
-        const divActions = controls.createDiv(parent, "actions-section");
+        const divActions = controls.createDiv(parent, "d-flex flex-wrap align-items-center gap-2");
         divActions.id = "actions";
         if (!renderActions(divActions)) {
             updateMessage();
         }
-        renderCopyright(parent);
+        renderFooter(parent);
         dirty = true;
     };
 
@@ -1248,19 +1297,19 @@ var backgammon = (() => {
             else {
                 renderStartGame(parent);
             }
-            renderCopyright(parent);
+            renderFooter(parent);
         }
     };
 
     const renderModel = (m) => {
         model = m;
         controls.removeAllChildren(document.body);
-        helpDiv = controls.createDiv(document.body);
+        helpDiv = undefined;
         setActive(false);
         if (model.allUsers && model.allUsers.length == 0) {
             clearTicket();
         }
-        const divMain = controls.createDiv(document.body, "main");
+        const divMain = controls.createDiv(document.body, "container-fluid px-0");
         if (computerGame) {
             renderMainPage(divMain);
             return;
@@ -1278,23 +1327,28 @@ var backgammon = (() => {
                 else {
                     controls.create(divMain, "p", undefined, _T("INFO_NO_RUNNING_GAME"));
                     controls.createButton(divMain, _T("BUTTON_COMPUTER_GAME"), () => onStartComputerGame());
-                    renderCopyright(divMain);
+                    renderFooter(divMain);
                 }
             }
             else {
-                renderUserList(divMain);
-                if (model.isBoardFull) {
-                    renderBoardFull(divMain);
+                renderUserList(divMain, multiplayerSelected);
+                if (!multiplayerSelected) {
+                    renderGameModes(divMain);
                 }
                 else {
-                    renderLogin(divMain);
+                    controls.createButton(divMain, _T("BUTTON_BACK"), () => {
+                        multiplayerSelected = false;
+                        loginError = undefined;
+                        render();
+                    }, undefined, "btn btn-outline-light mb-3");
+                    if (model.isBoardFull) renderBoardFull(divMain);
+                    else renderLogin(divMain);
                 }
-                const error = controls.createDiv(divMain, "error");
+                const error = controls.createDiv(divMain, "text-warning mt-3");
                 error.id = "login-error-id";
                 error.setAttribute("role", "alert");
                 if (loginError) error.textContent = loginError;
-                controls.createButton(divMain, _T("BUTTON_COMPUTER_GAME"), () => onStartComputerGame());
-                renderCopyright(divMain);
+                renderFooter(divMain);
             }
         }
         else {
@@ -1304,7 +1358,6 @@ var backgammon = (() => {
     };
 
     const onStartComputerGame = () => {
-        computerGame = true;
         const name = currentUser ? currentUser.name : _T("TEXT_YOU");
         disablePollState();
         utils.fetch_api_call("api/backgammon/computer/model", {
@@ -1312,7 +1365,10 @@ var backgammon = (() => {
                 headers: { "Accept": "application/json", "Content-Type": "application/json" },
                 body: JSON.stringify({ CurrentPlayerName: name, OpponentPlayerName: _T("TEXT_COMPUTER") })
             },
-            m => renderModel(m),
+            m => {
+                computerGame = true;
+                renderModel(m);
+            },
             handleError);
         return;
     };
@@ -1464,6 +1520,7 @@ var backgammon = (() => {
         }
         embedded = params.has("embedded");
         if (params.has("portal-login")) {
+            multiplayerSelected = true;
             window.history.replaceState(null, "", window.location.pathname);
             suppressSavedTicket = true;
             const name = utils.get_session_storage("backgammon-portal-login-name");
@@ -1498,6 +1555,8 @@ var backgammon = (() => {
 
     const renderInit = () => {
         currentUser = undefined;
+        multiplayerSelected = false;
+        loginError = undefined;
         dirty = false;
         loadImages();
         const token = utils.get_authentication_token();
@@ -1526,7 +1585,9 @@ var backgammon = (() => {
 
     // callbacks
 
-    const onCanvasMouseDown = (evt) => {
+    const onCanvasPointerDown = (evt) => {
+        if (!evt.isPrimary || evt.button !== 0) return;
+        evt.currentTarget.setPointerCapture(evt.pointerId);
         if (isActivePlayer() && model.board.gameStarted && hasRolledDice()) {
             const pos = getPositionFromEvent(evt);
             if (!moveItem) {
@@ -1543,7 +1604,8 @@ var backgammon = (() => {
         }
     };
 
-    const onCanvasMouseUp = (evt) => {
+    const onCanvasPointerUp = (evt) => {
+        if (!evt.isPrimary || evt.button !== 0) return;
         let moved = false;
         if (isActivePlayer() && model.board.gameStarted && hasRolledDice()) {
             const pos = getPositionFromEvent(evt);
@@ -1559,14 +1621,16 @@ var backgammon = (() => {
         if (!moved && canRollDice()) {
             const x = borderWidth + 6 * pointWidth + Math.floor((pointWidth - checkerRadius * 2) / 2);
             const y = borderHeight + pointHeight + checkerRadius;
-            if (evt.offsetX >= x && evt.offsetX <= x + 2 * checkerRadius &&
-                evt.offsetY >= y && evt.offsetY <= y + 2 * checkerRadius) {
+            const point = getCanvasPoint(evt);
+            if (point.x >= x && point.x <= x + 2 * checkerRadius &&
+                point.y >= y && point.y <= y + 2 * checkerRadius) {
                 rollDice();
             }
         }
     };
 
-    const onCanvasMouseMove = (evt) => {
+    const onCanvasPointerMove = (evt) => {
+        if (!evt.isPrimary) return;
         if (isActivePlayer() && model.board.gameStarted && hasRolledDice()) {
             const pos = getPositionFromEvent(evt);
             if (lastPos != pos) {
@@ -1578,13 +1642,21 @@ var backgammon = (() => {
         }
     };
 
-    const onCanvasMouseLeave = () => {
+    const onCanvasPointerLeave = () => {
         if (isActivePlayer() && model.board.gameStarted && hasRolledDice()) {
             if (utils.is_debug()) utils.debug("MOUSE LEAVE.");
             highlightItem = undefined;
             lastPos = undefined;
             dirty = true;
         }
+    };
+
+    const onCanvasPointerCancel = (evt) => {
+        if (!evt.isPrimary) return;
+        moveItem = undefined;
+        highlightItem = undefined;
+        lastPos = undefined;
+        dirty = true;
     };
 
     const onCanvasDoubleClick = (evt) => {
@@ -1610,21 +1682,47 @@ var backgammon = (() => {
     };
 
     const onUpdateHelp = (show) => {
-        if (helpDiv) {
-            helpDiv.className = show ? "help-div" : undefined;
-            controls.removeAllChildren(helpDiv);
-            if (show) {
-                const contentDiv = controls.createDiv(helpDiv, "help-content");
-                const mdDiv = controls.createDiv(contentDiv, "help-item");
-                utils.fetch_api_call(`/api/pwdman/markdown/help-backgammon?locale=${encodeURIComponent(utils.get_locale())}`, undefined,
-                    (html) => {
-                        if (utils.is_debug()) utils.debug("HELP RETRIEVED");
-                        mdDiv.innerHTML = html;
-                    },
-                    (error) => { mdDiv.textContent = error; }
-                );
-                controls.createButton(contentDiv, _T("BUTTON_OK"), () => onUpdateHelp(false)).focus();
+        if (!show) {
+            if (helpDiv) {
+                helpDiv.close();
+                helpDiv.remove();
+                helpDiv = undefined;
             }
+            enablePollState();
+        }
+        else if (!helpDiv) {
+            disablePollState();
+            helpDiv = controls.create(document.body, "dialog", "col-11 col-md-8 col-lg-6 border-0 rounded p-3 bg-body text-body");
+            helpDiv.setAttribute("aria-label", _T("BUTTON_HELP"));
+            helpDiv.addEventListener("cancel", event => {
+                event.preventDefault();
+                onUpdateHelp(false);
+            });
+            helpDiv.addEventListener("keydown", event => {
+                if (event.key === "Escape") {
+                    event.preventDefault();
+                    onUpdateHelp(false);
+                }
+            });
+            const contentDiv = controls.createDiv(helpDiv);
+            controls.create(contentDiv, "h2", "h5", _T("BUTTON_HELP"));
+            const mdDiv = controls.createDiv(contentDiv, "text-break");
+            controls.create(contentDiv, "p", "small text-body-secondary mt-3 mb-2",
+                `${_T("TEXT_COPYRIGHT_YEAR")} ${_T("COPYRIGHT")}`);
+            utils.fetch_api_call(`/api/pwdman/markdown/help-backgammon?locale=${encodeURIComponent(utils.get_locale())}`, undefined,
+                (html) => {
+                    if (utils.is_debug()) utils.debug("HELP RETRIEVED");
+                    mdDiv.innerHTML = html;
+                },
+                (error) => {
+                    console.error(error);
+                    mdDiv.textContent = error;
+                    mdDiv.className = "alert alert-danger";
+                    mdDiv.setAttribute("role", "alert");
+                }
+            );
+            helpDiv.showModal();
+            controls.createButton(contentDiv, _T("BUTTON_OK"), () => onUpdateHelp(false)).focus();
         }
     };
 
@@ -1866,9 +1964,15 @@ var backgammon = (() => {
             if (gameOverSprites.length > 0) {
                 gameOverSprites = [];
             }
-            calculatePointWidth();
+            calculatePointWidth(canvas);
             updateCanvasWidthAndHeight(canvas);
             dirty = true;
+        }
+        const sampleCanvas = document.getElementById("sample-playground-id");
+        if (sampleCanvas) {
+            calculatePointWidth(sampleCanvas);
+            updateCanvasWidthAndHeight(sampleCanvas);
+            drawBoard(sampleCanvas.getContext("2d"), []);
         }
     };
 

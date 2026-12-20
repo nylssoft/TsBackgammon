@@ -4,7 +4,22 @@ TsBackgammon is a browser-based Backgammon game migrated from MynaAPIServer. The
 
 ## Playing
 
-Choose **Computer game**, or enter a name to join the shared multiplayer game. Roll the dice and select or drag a checker to a highlighted destination; double-click a checker to bear it off. Use **Continue** when no moves are available, or **Give up** to resign. The server enforces moves and supplies the computer's move tree.
+First choose **Computer game** (no player name or login required) or
+**Multiplayer**. Multiplayer opens the existing name/login flow; **Back**
+returns to mode selection. Saved multiplayer sessions resume directly.
+Roll the dice and select or drag a checker to a highlighted destination;
+double-click a checker to bear it off, or select it and tap the bear-off area.
+Use **Continue** when no moves are available, or **Give up** to resign.
+The server enforces moves and supplies the computer's move tree.
+
+The UI uses bundled Bootstrap 5 controls and flexible layouts. The board fits
+its container and resizes with the screen; input coordinates are mapped to the
+canvas so mouse and touch moves remain accurate. Custom CSS only disables
+browser pan/zoom gestures on the interactive board. Help opens in a native
+dialog styled with Bootstrap.
+The compact footer displays `Backgammon v<version>` using the version from
+`package.json`, with the game-exit button alongside it. Copyright information
+is shown in Help.
 
 The shared game requires a running MynaAPIServer. If a name requires authentication,
 the game opens TsMynaPortal at `/desktop/?return=backgammon` in the same tab.
