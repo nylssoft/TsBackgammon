@@ -224,12 +224,16 @@ test("computer play needs no login on a full board and scaled pointer input pres
     window.location.href = "/backgammon/";
     const moves = [];
     let rolls = 0;
+    let skips = 0;
+    let moveTrees = 0;
+    let frame;
+    t.mock.method(window, "requestAnimationFrame", callback => { frame = callback; });
     const game = {
         state: 1, allUsers: [], currentUser: { name: "You" }, internalState: "computer-state",
         board: {
             whitePlayer: "You", blackPlayer: "Computer", currentColor: "W",
             gameStarted: true, gameOver: false, currentRollNumbers: [1], remainingRollNumbers: [1],
-            moves: [{ from: 11, to: 10 }, { from: -1, to: 23 }, { from: 0, to: -2 }],
+            moves: [{ from: 11, to: 10 }, { from: 11, to: 9 }, { from: -1, to: 23 }, { from: 0, to: -2 }],
             items: [
                 { position: 11, color: "W", count: 1 }, { position: -1, color: "W", count: 1 },
                 { position: 0, color: "W", count: 1 },
@@ -242,17 +246,41 @@ test("computer play needs no login on a full board and scaled pointer input pres
             state: 1, isBoardFull: true, allUsers: [{ name: "Bob" }, { name: "Other" }],
         });
         else if (url === "api/backgammon/computer/model") {
-            assert.deepEqual(JSON.parse(init.body), { CurrentPlayerName: "TEXT_YOU", OpponentPlayerName: "TEXT_COMPUTER" });
-            resolve(game);
+            const request = JSON.parse(init.body);
+            if (request.State) {
+                resolve(request.CurrentPlayerName === "TEXT_COMPUTER"
+                    ? { ...game, currentUser: { name: "Computer" } }
+                    : game);
+            }
+            else {
+                assert.deepEqual(request, { CurrentPlayerName: "TEXT_YOU", OpponentPlayerName: "TEXT_COMPUTER" });
+                resolve(game);
+            }
         }
         else if (url === "api/backgammon/computer/move") {
-            moves.push(JSON.parse(init.body).Move);
+            const request = JSON.parse(init.body);
+            moves.push(request.Move);
+            if (request.CurrentPlayerName === "Computer") {
+                game.board.currentColor = "W";
+                game.board.currentRollNumbers = [];
+            }
             resolve(game);
+        }
+        else if (url === "api/backgammon/computer/movetree") {
+            moveTrees++;
+            resolve({ ...game, currentUser: { name: "Computer" } });
         }
         else if (url === "api/backgammon/computer/roll") {
             rolls++;
             resolve(game);
         }
+        else if (url === "api/backgammon/computer/skip") {
+            skips++;
+            game.board.currentColor = "W";
+            game.board.currentRollNumbers = [];
+            resolve(game);
+        }
+        else if (url.startsWith("/api/pwdman/markdown/")) resolve("<p>Help</p>");
         else assert.fail(`Unexpected request: ${url}`);
     });
     backgammon.renderInit();
@@ -261,6 +289,14 @@ test("computer play needs no login on a full board and scaled pointer input pres
     const canvas = document.getElementById("playground-id");
     assert.ok(canvas);
     assert.match(document.getElementById("rollbutton").className, /d-none/);
+    let highlightedDestinations = 0;
+    const context = new Proxy({
+        globalAlpha: 1,
+        save() {},
+        restore() { this.globalAlpha = 1; },
+        fill() { if (this.globalAlpha === 0.65) highlightedDestinations++; },
+    }, { get: (target, key) => key in target ? target[key] : () => {} });
+    canvas.getContext = () => context;
 
     const pointer = (name, x, bottom = false, extra = {}) => {
         const pw = Math.round((canvas.width - 2) / (14 + 2 / 3));
@@ -275,9 +311,14 @@ test("computer play needs no login on a full board and scaled pointer input pres
     };
     pointer("pointerdown", 0);
     pointer("pointerup", 0);
+    frame();
+    assert.equal(highlightedDestinations, 2);
     pointer("pointerdown", 1);
     pointer("pointerup", 1);
     assert.deepEqual(moves.pop(), { from: 11, to: 10 });
+    highlightedDestinations = 0;
+    frame();
+    assert.equal(highlightedDestinations, 0);
     pointer("pointerdown", 0);
     pointer("pointerup", 1);
     assert.deepEqual(moves.pop(), { from: 11, to: 10 });
@@ -287,6 +328,27 @@ test("computer play needs no login on a full board and scaled pointer input pres
     pointer("pointerdown", 12);
     pointer("pointerup", 13);
     assert.deepEqual(moves.pop(), { from: 0, to: -2 });
+    window.innerWidth = 320;
+    canvas.parentElement.clientWidth = 304;
+    backgammon.onResize();
+    const normalWidth = canvas.width;
+    const zoomButton = find(document.body, element => element.textContent === "Zoom board");
+    zoomButton.listeners.click();
+    assert.equal(zoomButton["aria-pressed"], "true");
+    assert.match(canvas.parentElement.className, /is-zoomed/);
+    assert.ok(canvas.width > normalWidth);
+    assert.ok(Math.round((canvas.width - 2) / (14 + 2 / 3)) >= 44);
+    pointer("pointerdown", 0);
+    pointer("pointerup", 0);
+    pointer("pointerdown", 5);
+    canvas.listeners.pointercancel({ isPrimary: true });
+    pointer("pointerdown", 1);
+    pointer("pointerup", 1);
+    assert.deepEqual(moves.pop(), { from: 11, to: 10 });
+    zoomButton.listeners.click();
+    assert.equal(zoomButton["aria-pressed"], "false");
+    assert.equal(canvas.width, normalWidth);
+    window.innerWidth = 800;
     pointer("dblclick", 12);
     assert.deepEqual(moves.pop(), { from: 0, to: -2 });
     pointer("pointerdown", 0);
@@ -317,4 +379,66 @@ test("computer play needs no login on a full board and scaled pointer input pres
         clientY: rect.top + (border + 12 * radius) / 2,
     });
     assert.equal(rolls, 1);
+
+    for (const refreshRate of [60, 120]) {
+        game.board.currentColor = "B";
+        game.board.currentRollNumbers = [1];
+        game.board.moves = [];
+        document.getElementById("rollbutton").listeners.click();
+        assert.match(document.getElementById("message-id").textContent, /INFO_NO_MOVE_AVAILABLE/);
+
+        const previousSkips = skips;
+        frame(0);
+        for (let i = 1; i < refreshRate * 3; i++) frame(i * 1000 / refreshRate);
+        assert.equal(skips, previousSkips);
+        assert.match(document.getElementById("message-id").textContent, /INFO_NO_MOVE_AVAILABLE/);
+        frame(3000);
+        assert.equal(skips, previousSkips + 1);
+        assert.doesNotMatch(document.getElementById("message-id").textContent, /INFO_NO_MOVE_AVAILABLE/);
+    }
+
+    game.board.currentColor = "B";
+    game.board.currentRollNumbers = [1];
+    game.board.moves = [];
+    document.getElementById("rollbutton").listeners.click();
+    frame(0);
+    for (let time = 100; time <= 1000; time += 100) frame(time);
+    find(document.body, element => element["aria-label"] === "BUTTON_HELP").listeners.click();
+    frame(10000);
+    find(document.body, element => element.tagName === "DIALOG").listeners.cancel({ preventDefault() {} });
+    frame(11000);
+    for (let time = 11100; time < 13000; time += 100) frame(time);
+    assert.equal(skips, 2);
+    frame(13000);
+    assert.equal(skips, 3);
+
+    const timings = [];
+    for (const refreshRate of [60, 120]) {
+        game.board.currentColor = "B";
+        game.board.currentRollNumbers = [1];
+        game.board.moves = [{ from: 12, to: 13 }];
+        game.board.items = [{ position: 12, color: "B", count: 1 }];
+        game.board.moveTree = [{ from: 12, to: 13, childNodes: [], hitPropability: 0 }];
+        moves.length = 0;
+        const previousTrees = moveTrees;
+        document.getElementById("rollbutton").listeners.click();
+        frame(0);
+        let actionTime;
+        let moveTime;
+        for (let i = 1; i <= refreshRate * 5; i++) {
+            const time = i * 1000 / refreshRate;
+            frame(time);
+            if (moveTrees > previousTrees && actionTime === undefined) actionTime = time;
+            if (moves.length > 0) {
+                moveTime = time;
+                break;
+            }
+        }
+        assert.deepEqual(moves, [{ from: 12, to: 13 }]);
+        assert.ok(actionTime >= 830 && actionTime <= 850, `action delay: ${actionTime}ms`);
+        assert.ok(moveTime > actionTime + 300, `move completed at ${moveTime}ms`);
+        timings.push({ actionTime, moveTime });
+    }
+    assert.ok(Math.abs(timings[0].actionTime - timings[1].actionTime) <= 17);
+    assert.ok(Math.abs(timings[0].moveTime - timings[1].moveTime) <= 34);
 });

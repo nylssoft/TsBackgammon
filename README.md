@@ -9,13 +9,21 @@ First choose **Computer game** (no player name or login required) or
 returns to mode selection. Saved multiplayer sessions resume directly.
 Roll the dice and select or drag a checker to a highlighted destination;
 double-click a checker to bear it off, or select it and tap the bear-off area.
+After selecting a checker, all legal destinations are highlighted. Tap the
+selected checker to cancel, or another movable checker to change the selection.
+If that point is also a legal destination, tapping it makes the move instead.
+Use **Zoom board** on a small screen to enlarge the points; swipe to pan the
+zoomed board and tap to move. Dragging remains available in the normal view.
 Use **Continue** when no moves are available, or **Give up** to resign.
+When the computer has no legal move, its notice remains visible for about
+three seconds before play continues. Computer move timing is independent of
+the screen refresh rate.
 The server enforces moves and supplies the computer's move tree.
 
 The UI uses bundled Bootstrap 5 controls and flexible layouts. The board fits
 its container and resizes with the screen; input coordinates are mapped to the
-canvas so mouse and touch moves remain accurate. Custom CSS only disables
-browser pan/zoom gestures on the interactive board. Help opens in a native
+canvas so mouse and touch moves remain accurate. Browser panning is enabled
+over the zoomed board. Help opens in a native
 dialog styled with Bootstrap.
 The compact footer displays `Backgammon v<version>` using the version from
 `package.json`, with the game-exit button alongside it. Copyright information
