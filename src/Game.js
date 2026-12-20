@@ -2,6 +2,7 @@
 import { utils, _T } from "./Platform";
 import { portalLoginMessage } from "./PortalLogin";
 import { gameModeMessage } from "./GameMode";
+import { resolveBoardGesture } from "./BoardInteraction";
 import "bootstrap/dist/css/bootstrap.min.css";
 import "./Game.css";
 
@@ -84,6 +85,8 @@ var backgammon = (() => {
     let lastPos;
     let highlightItem;
     let moveItem;
+    let pointerStartPos;
+    let boardZoomed = false;
 
     let imageMap = new Map();
 
@@ -94,6 +97,10 @@ var backgammon = (() => {
 
     let computerGame = false;
     let computerActionCount = 0;
+    let computerNoMoveRemaining;
+    let computerNoMoveLastFrame;
+    let computerFrameTime;
+    let computerFrameRemainder = 0;
     let computerMoveData;
 
     const animateGameOver = (canvas, winner) => {
@@ -382,8 +389,9 @@ var backgammon = (() => {
     };
 
     const calculatePointWidth = (canvas) => {
-        const w = Math.min(canvas.parentElement.clientWidth, window.innerWidth - 16,
+        let w = Math.min(canvas.parentElement.clientWidth, window.innerWidth - 16,
             Math.max(240, window.innerHeight - 260), 900);
+        if (canvas.id === "playground-id" && boardZoomed) w = Math.max(w, 660);
         setPointWidth(w);
     };
 
@@ -526,7 +534,7 @@ var backgammon = (() => {
         });
     };
 
-    const drawCurrentMove = (ctx) => {
+    const drawCurrentMove = (ctx, steps) => {
         if (!computerMoveData) return;
         const items = computerMoveData.model.board.items;
         const fromItem = items.find(item => item.position == computerMoveData.from);
@@ -539,6 +547,12 @@ var backgammon = (() => {
             computerMoveData.yMoveDest = false;
         }
         drawCheckerArc(ctx, computerMoveData.coordinates, fromItem.color);
+        for (let step = 0; step < steps && computerMoveData; step++) {
+            advanceComputerMove();
+        }
+    };
+
+    const advanceComputerMove = () => {
         const moveSpeed = 5;
         if (computerMoveData.yMoveMidddle) {
             const ymiddle = borderHeight + pointHeight + 2 * checkerRadius;
@@ -724,14 +738,42 @@ var backgammon = (() => {
         }
     };
 
-    const draw = () => {
+    const draw = (timestamp) => {
         window.requestAnimationFrame(draw);
-        if (computerGame && !helpDiv?.open && computerActionCount > 0) {
-            computerActionCount -= 1;
-            if (computerActionCount === 0) {
-                onComputerAction();
+        const moveWasActive = !!computerMoveData;
+        let computerSteps = 0;
+        if (computerGame && (computerMoveData || computerActionCount > 0) &&
+            (!helpDiv?.open || computerMoveData)) {
+            if (computerFrameTime !== undefined) {
+                computerFrameRemainder += Math.min(Math.max(timestamp - computerFrameTime, 0), 100);
+                const frameDuration = 1000 / 60;
+                computerSteps = Math.floor((computerFrameRemainder + 0.000001) / frameDuration);
+                computerFrameRemainder = Math.max(0, computerFrameRemainder - computerSteps * frameDuration);
+            }
+            computerFrameTime = timestamp;
+        }
+        else computerFrameTime = undefined;
+        if (computerGame && !helpDiv?.open) {
+            if (computerNoMoveRemaining !== undefined) {
+                if (computerNoMoveLastFrame !== undefined) {
+                    // Avoid consuming the notice while animation frames are suspended.
+                    computerNoMoveRemaining -= Math.min(timestamp - computerNoMoveLastFrame, 100);
+                }
+                computerNoMoveLastFrame = timestamp;
+                if (computerNoMoveRemaining <= 0.001) {
+                    computerNoMoveRemaining = undefined;
+                    computerNoMoveLastFrame = undefined;
+                    onComputerAction();
+                }
+            }
+            else if (computerActionCount > 0) {
+                computerActionCount = Math.max(0, computerActionCount - computerSteps);
+                if (computerActionCount === 0) {
+                    onComputerAction();
+                }
             }
         }
+        else computerNoMoveLastFrame = undefined;
         const canvas = document.getElementById("playground-id");
         if (canvas && dirty) {
             gameOverImageData = undefined;
@@ -746,27 +788,22 @@ var backgammon = (() => {
                 drawRollButton(ctx);
                 if (moveItem !== undefined) {
                     drawChecker(ctx, moveItem.position, moveItem.count, model.board.currentColor, colorCheckerMoveItem);
-                    if (lastPos !== undefined && lastPos != moveItem.position) {
-                        model.board.moves.forEach((move) => {
-                            if (move.from === moveItem.position && move.to === lastPos) {
-                                let cnt = 1;
-                                model.board.items.forEach((item) => {
-                                    if (item.position === lastPos) {
-                                        cnt = item.count;
-                                        if (item.color == model.board.currentColor) {
-                                            cnt += 1;
-                                        }
-                                    }
-                                });
-                                drawChecker(ctx, lastPos, cnt, model.board.currentColor, colorCheckerHighlightItem);
-                            }
-                        });
-                    }
+                    const destinations = new Set(model.board.moves
+                        .filter(move => move.from === moveItem.position)
+                        .map(move => move.to));
+                    destinations.forEach((destination) => {
+                        const item = model.board.items.find(item => item.position === destination);
+                        const count = item && item.color === model.board.currentColor ? item.count + 1 : 1;
+                        ctx.save();
+                        ctx.globalAlpha = 0.65;
+                        drawChecker(ctx, destination, count, model.board.currentColor, colorCheckerHighlightItem);
+                        ctx.restore();
+                    });
                 }
                 else if (highlightItem) {
                     drawChecker(ctx, highlightItem.position, highlightItem.count, model.board.currentColor, colorCheckerHighlightItem);
                 }
-                drawCurrentMove(ctx);
+                drawCurrentMove(ctx, moveWasActive ? computerSteps : 0);
             }
             dirty = computerMoveData;
         }
@@ -810,8 +847,19 @@ var backgammon = (() => {
     };
 
     const updateComputerAction = () => {
+        computerActionCount = 0;
+        computerNoMoveRemaining = undefined;
+        computerNoMoveLastFrame = undefined;
+        computerFrameTime = undefined;
+        computerFrameRemainder = 0;
         if (computerGame && !(model.board.gameStarted && isActivePlayer() || !model.board.gameStarted && canRollDice())) {
-            computerActionCount = 50;
+            if (model.board.gameStarted && !model.board.gameOver && model.board.currentRollNumbers.length > 0 &&
+                model.board.moves.length === 0) {
+                computerNoMoveRemaining = 3000;
+            }
+            else {
+                computerActionCount = 50;
+            }
         }
     };
 
@@ -982,6 +1030,8 @@ var backgammon = (() => {
 
     const startMove = (from, to, m) => {
         // start computer move animation
+        computerFrameTime = undefined;
+        computerFrameRemainder = 0;
         computerMoveData = {};
         computerMoveData.from = from;
         computerMoveData.to = to;
@@ -1252,7 +1302,19 @@ var backgammon = (() => {
         const playerTopDiv = controls.createDiv(parent, "d-flex align-items-center justify-content-center gap-2 mb-2");
         const topImg = controls.createImg(playerTopDiv, "rounded-circle", 45, 45, undefined, playerTop);
         updatePhoto(topImg, playerTop, playerTop === model.board.blackPlayer ? 1 : 2);
-        const boardContainer = controls.createDiv(parent, "d-flex justify-content-center mb-2");
+        const zoomControls = controls.createDiv(parent, "d-flex flex-wrap align-items-center gap-2 mb-2");
+        const zoomButton = controls.createButton(zoomControls, gameModeMessage("zoomBoard", utils.get_locale()), () => {
+            boardZoomed = !boardZoomed;
+            boardContainer.classList.toggle("is-zoomed", boardZoomed);
+            zoomHint.hidden = !boardZoomed;
+            zoomButton.setAttribute("aria-pressed", String(boardZoomed));
+            onResize();
+        }, undefined, "btn btn-outline-secondary btn-sm");
+        const zoomHint = controls.create(zoomControls, "span", "small text-body-secondary", gameModeMessage("zoomHint", utils.get_locale()));
+        zoomButton.setAttribute("aria-pressed", String(boardZoomed));
+        zoomHint.hidden = !boardZoomed;
+        const boardContainer = controls.createDiv(parent, "backgammon-board-container mb-2");
+        boardContainer.classList.toggle("is-zoomed", boardZoomed);
         const canvas = controls.create(boardContainer, "canvas", "backgammon-board img-fluid d-block");
         controls.createSpan(playerTopDiv).id = "opponent-player-id";
         canvas.id = "playground-id";
@@ -1588,20 +1650,7 @@ var backgammon = (() => {
     const onCanvasPointerDown = (evt) => {
         if (!evt.isPrimary || evt.button !== 0) return;
         evt.currentTarget.setPointerCapture(evt.pointerId);
-        if (isActivePlayer() && model.board.gameStarted && hasRolledDice()) {
-            const pos = getPositionFromEvent(evt);
-            if (!moveItem) {
-                if (utils.is_debug()) utils.debug(`MOUSE DOWN: mark item at position ${pos}.`);
-                updateMoveItem(pos);
-            }
-            else {
-                if (utils.is_debug()) utils.debug(`MOUSE DOWN: move item from position ${moveItem.position} to ${pos}.`);
-                move(moveItem.position, pos);
-            }
-            updateHighlightItem(pos);
-            lastPos = undefined;
-            dirty = true;
-        }
+        pointerStartPos = getPositionFromEvent(evt);
     };
 
     const onCanvasPointerUp = (evt) => {
@@ -1609,15 +1658,18 @@ var backgammon = (() => {
         let moved = false;
         if (isActivePlayer() && model.board.gameStarted && hasRolledDice()) {
             const pos = getPositionFromEvent(evt);
-            if (moveItem && moveItem.position != pos) {
-                if (utils.is_debug()) utils.debug(`MOUSE UP: drag and drop item from position ${moveItem.pos} to ${pos}.`);
+            const result = resolveBoardGesture(model.board.moves, moveItem?.position, pointerStartPos, pos);
+            if (result.move) {
                 moved = true;
-                move(moveItem.position, pos);
+                move(result.move.from, result.move.to);
                 updateHighlightItem(pos);
-                lastPos = undefined;
-                dirty = true;
             }
+            else if (result.selected === undefined) moveItem = undefined;
+            else updateMoveItem(result.selected);
+            lastPos = undefined;
+            dirty = true;
         }
+        pointerStartPos = undefined;
         if (!moved && canRollDice()) {
             const x = borderWidth + 6 * pointWidth + Math.floor((pointWidth - checkerRadius * 2) / 2);
             const y = borderHeight + pointHeight + checkerRadius;
@@ -1653,7 +1705,7 @@ var backgammon = (() => {
 
     const onCanvasPointerCancel = (evt) => {
         if (!evt.isPrimary) return;
-        moveItem = undefined;
+        pointerStartPos = undefined;
         highlightItem = undefined;
         lastPos = undefined;
         dirty = true;
@@ -1682,6 +1734,8 @@ var backgammon = (() => {
     };
 
     const onUpdateHelp = (show) => {
+        computerNoMoveLastFrame = undefined;
+        computerFrameTime = undefined;
         if (!show) {
             if (helpDiv) {
                 helpDiv.close();

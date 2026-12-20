@@ -1,6 +1,6 @@
 {
   "name": "tsbackgammon",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "A TypeScript Backgammon game",
   "private": true,
   "scripts": {
