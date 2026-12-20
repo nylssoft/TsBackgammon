@@ -1,5 +1,6 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "vite";
 
@@ -11,15 +12,31 @@ class Storage {
 }
 
 class Element {
+    constructor(tag = "div") { this.tagName = tag.toUpperCase(); }
     children = [];
     listeners = {};
     style = {};
     value = "";
-    appendChild(child) { this.children.push(child); return child; }
+    clientWidth = 600;
+    className = "";
+    classList = {
+        toggle: (name, force) => {
+            const names = new Set(this.className.split(" ").filter(Boolean));
+            if (force) names.add(name);
+            else names.delete(name);
+            this.className = [...names].join(" ");
+        },
+    };
+    appendChild(child) { child.parentElement = this; this.children.push(child); return child; }
     replaceChildren() { this.children = []; }
     setAttribute(name, value) { this[name] = value; }
     addEventListener(name, handler) { this.listeners[name] = handler; }
     focus() {}
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    remove() { this.parentElement.children = this.parentElement.children.filter(child => child !== this); }
+    setPointerCapture() {}
+    getBoundingClientRect() { return { left: 30, top: 40, width: this.width / 2, height: this.height / 2 }; }
     getContext() { return new Proxy({}, { get: () => () => {} }); }
 }
 
@@ -42,9 +59,10 @@ before(async () => {
         location, sessionStorage: new Storage(), localStorage: new Storage(),
         history: { replaceState: (_state, _title, value) => { location.href = value; } },
         requestAnimationFrame() {}, matchMedia: () => ({ matches: false }),
+        innerWidth: 800, innerHeight: 800,
     };
     globalThis.document = {
-        body: new Element(), createElement: () => new Element(),
+        body: new Element(), createElement: tag => new Element(tag),
         getElementById: id => find(document.body, element => element.id === id),
     };
     globalThis.Image = class {};
@@ -55,6 +73,56 @@ after(async () => {
     delete globalThis.window;
     delete globalThis.document;
     delete globalThis.Image;
+});
+
+test("startup hides login until Multiplayer is chosen, Back returns, and the sample resizes", t => {
+    window.sessionStorage.values.clear();
+    window.localStorage.values.clear();
+    window.location.href = "/backgammon/";
+    t.mock.method(utils, "fetch_api_call", (url, _init, resolve) => {
+        if (url === "api/backgammon/model") resolve({ state: 1, allUsers: [], isBoardFull: false });
+        else if (url.startsWith("/api/pwdman/markdown/")) resolve("<p>Help</p>");
+        else assert.fail(`Unexpected request: ${url}`);
+    });
+    backgammon.renderInit();
+    const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+    assert.equal(find(document.body, element => element.tagName === "SMALL" && element.className === "text-body-secondary").textContent,
+        `HEADER_BACKGAMMON v${version}`);
+    assert.equal(find(document.body, element => element.textContent === "TEXT_COPYRIGHT_YEAR COPYRIGHT"), undefined);
+    assert.equal(document.getElementById("username-id"), undefined);
+    document.getElementById("backgammon-mode-multiplayer").listeners.click();
+    assert.ok(document.getElementById("username-id"));
+    find(document.body, element => element.textContent === "BUTTON_BACK").listeners.click();
+    assert.equal(document.getElementById("username-id"), undefined);
+    const sample = document.getElementById("sample-playground-id");
+    const oldWidth = sample.width;
+    window.innerWidth = 320;
+    sample.parentElement.clientWidth = 304;
+    backgammon.onResize();
+    assert.ok(sample.width <= 304);
+    assert.ok(sample.width < oldWidth);
+    window.innerWidth = 800;
+    find(document.body, element => element["aria-label"] === "BUTTON_HELP").listeners.click();
+    const dialog = find(document.body, element => element.tagName === "DIALOG");
+    assert.equal(dialog.open, true);
+    assert.ok(find(dialog, element => element.textContent === "TEXT_COPYRIGHT_YEAR COPYRIGHT"));
+    dialog.listeners.cancel({ preventDefault() {} });
+    assert.equal(find(document.body, element => element.tagName === "DIALOG"), undefined);
+});
+
+test("a saved multiplayer ticket resumes without mode selection", t => {
+    window.sessionStorage.setItem("backgammonticket", "saved-ticket");
+    t.mock.method(utils, "fetch_photo", () => {});
+    t.mock.method(utils, "fetch_api_call", (url, init, resolve) => {
+        assert.equal(url, "api/backgammon/model");
+        assert.equal(init.headers.ticket, "saved-ticket");
+        resolve({ state: 1, allUsers: [{ name: "Alice" }], currentUser: { name: "Alice" } });
+    });
+    backgammon.renderInit();
+    assert.equal(document.getElementById("backgammon-mode-computer"), undefined);
+    assert.ok(find(document.body, element => element.textContent === "INFO_WAIT_FOR_OTHER_PLAYER"));
+    window.sessionStorage.values.clear();
+    window.localStorage.values.clear();
 });
 
 test("registered name redirects, resumes only for its account, and reports failed joins", t => {
@@ -82,6 +150,7 @@ test("registered name redirects, resumes only for its account, and reports faile
     });
     window.localStorage.setItem("locale", "en");
     backgammon.renderInit();
+    document.getElementById("backgammon-mode-multiplayer").listeners.click();
     document.getElementById("username-id").value = ` ${requestedName} `;
     find(document.body, element => element.textContent === "BUTTON_LOGIN").listeners.click();
     assert.equal(window.location.pathname, "/desktop/");
@@ -130,4 +199,122 @@ test("registered name redirects, resumes only for its account, and reports faile
     window.sessionStorage.removeItem("pwdman-state");
     returnFromPortal();
     assert.match(document.getElementById("login-error-id").textContent, /not completed/);
+});
+
+test("a failed computer-game request leaves mode selection usable", t => {
+    window.sessionStorage.values.clear();
+    window.localStorage.values.clear();
+    window.location.href = "/backgammon/";
+    t.mock.method(console, "error", () => {});
+    t.mock.method(utils, "fetch_api_call", (url, _init, resolve, reject) => {
+        if (url === "api/backgammon/model") resolve({ state: 1, allUsers: [], isBoardFull: false });
+        else if (url === "api/backgammon/computer/model") reject("Computer unavailable");
+        else assert.fail(`Unexpected request: ${url}`);
+    });
+    backgammon.renderInit();
+    document.getElementById("backgammon-mode-computer").listeners.click();
+    assert.equal(document.getElementById("game-error").textContent, "Computer unavailable");
+    document.getElementById("backgammon-mode-multiplayer").listeners.click();
+    assert.ok(document.getElementById("username-id"));
+});
+
+test("computer play needs no login on a full board and scaled pointer input preserves legal moves", t => {
+    window.sessionStorage.values.clear();
+    window.localStorage.values.clear();
+    window.location.href = "/backgammon/";
+    const moves = [];
+    let rolls = 0;
+    const game = {
+        state: 1, allUsers: [], currentUser: { name: "You" }, internalState: "computer-state",
+        board: {
+            whitePlayer: "You", blackPlayer: "Computer", currentColor: "W",
+            gameStarted: true, gameOver: false, currentRollNumbers: [1], remainingRollNumbers: [1],
+            moves: [{ from: 11, to: 10 }, { from: -1, to: 23 }, { from: 0, to: -2 }],
+            items: [
+                { position: 11, color: "W", count: 1 }, { position: -1, color: "W", count: 1 },
+                { position: 0, color: "W", count: 1 },
+            ],
+        },
+    };
+    t.mock.method(utils, "fetch_photo", () => {});
+    t.mock.method(utils, "fetch_api_call", (url, init, resolve) => {
+        if (url === "api/backgammon/model") resolve({
+            state: 1, isBoardFull: true, allUsers: [{ name: "Bob" }, { name: "Other" }],
+        });
+        else if (url === "api/backgammon/computer/model") {
+            assert.deepEqual(JSON.parse(init.body), { CurrentPlayerName: "TEXT_YOU", OpponentPlayerName: "TEXT_COMPUTER" });
+            resolve(game);
+        }
+        else if (url === "api/backgammon/computer/move") {
+            moves.push(JSON.parse(init.body).Move);
+            resolve(game);
+        }
+        else if (url === "api/backgammon/computer/roll") {
+            rolls++;
+            resolve(game);
+        }
+        else assert.fail(`Unexpected request: ${url}`);
+    });
+    backgammon.renderInit();
+    assert.equal(document.getElementById("username-id"), undefined);
+    document.getElementById("backgammon-mode-computer").listeners.click();
+    const canvas = document.getElementById("playground-id");
+    assert.ok(canvas);
+    assert.match(document.getElementById("rollbutton").className, /d-none/);
+
+    const pointer = (name, x, bottom = false, extra = {}) => {
+        const pw = Math.round((canvas.width - 2) / (14 + 2 / 3));
+        const border = Math.floor(pw / 3);
+        const y = bottom ? canvas.height - border - 4 : border + 4;
+        const rect = canvas.getBoundingClientRect();
+        canvas.listeners[name]({
+            currentTarget: canvas, isPrimary: true, button: 0, pointerId: 1,
+            clientX: rect.left + (border + (x + 0.5) * pw) / 2,
+            clientY: rect.top + y / 2, ...extra,
+        });
+    };
+    pointer("pointerdown", 0);
+    pointer("pointerup", 0);
+    pointer("pointerdown", 1);
+    pointer("pointerup", 1);
+    assert.deepEqual(moves.pop(), { from: 11, to: 10 });
+    pointer("pointerdown", 0);
+    pointer("pointerup", 1);
+    assert.deepEqual(moves.pop(), { from: 11, to: 10 });
+    pointer("pointerdown", 6);
+    pointer("pointerup", 12, true);
+    assert.deepEqual(moves.pop(), { from: -1, to: 23 });
+    pointer("pointerdown", 12);
+    pointer("pointerup", 13);
+    assert.deepEqual(moves.pop(), { from: 0, to: -2 });
+    pointer("dblclick", 12);
+    assert.deepEqual(moves.pop(), { from: 0, to: -2 });
+    pointer("pointerdown", 0);
+    canvas.listeners.pointercancel({ isPrimary: true });
+    pointer("pointerup", 1);
+    pointer("pointerdown", 0, false, { isPrimary: false });
+    pointer("pointerup", 1, false, { isPrimary: false });
+    assert.equal(moves.length, 0);
+
+    game.currentUser.name = "Computer";
+    game.board.currentColor = "B";
+    game.board.moves = [{ from: 12, to: 13 }];
+    game.board.items = [{ position: 12, color: "B", count: 1 }];
+    pointer("pointerdown", 0);
+    pointer("pointerup", 1);
+    assert.deepEqual(moves.pop(), { from: 12, to: 13 });
+
+    game.currentUser.name = "You";
+    game.board.currentColor = "W";
+    game.board.currentRollNumbers = [];
+    const pw = Math.round((canvas.width - 2) / (14 + 2 / 3));
+    const border = Math.floor(pw / 3);
+    const radius = Math.floor(pw / 2) - Math.max(2, Math.floor(pw / 8));
+    const rect = canvas.getBoundingClientRect();
+    canvas.listeners.pointerup({
+        currentTarget: canvas, isPrimary: true, button: 0,
+        clientX: rect.left + (border + 6.5 * pw) / 2,
+        clientY: rect.top + (border + 12 * radius) / 2,
+    });
+    assert.equal(rolls, 1);
 });
