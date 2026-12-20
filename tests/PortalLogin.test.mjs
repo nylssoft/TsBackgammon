@@ -60,10 +60,19 @@ before(async () => {
         history: { replaceState: (_state, _title, value) => { location.href = value; } },
         requestAnimationFrame() {}, matchMedia: () => ({ matches: false }),
         innerWidth: 800, innerHeight: 800,
+        scrollX: 0, scrollY: 0,
+        scrollTo(x, y) {
+            this.scrollX = typeof x === "object" ? x.left : x;
+            this.scrollY = typeof x === "object" ? x.top : y;
+        },
     };
     globalThis.document = {
         body: new Element(), createElement: tag => new Element(tag),
         getElementById: id => find(document.body, element => element.id === id),
+        querySelector: selector => selector === ".backgammon-board-container.is-zoomed"
+            ? find(document.body, element => ["backgammon-board-container", "is-zoomed"]
+                .every(name => element.className.split(" ").includes(name)))
+            : undefined,
     };
     globalThis.Image = class {};
 });
@@ -412,6 +421,11 @@ test("computer play needs no login on a full board and scaled pointer input pres
     frame(13000);
     assert.equal(skips, 3);
 
+    find(document.body, element => element.textContent === "Zoom board").listeners.click();
+    const initialZoomedBoard = document.getElementById("playground-id").parentElement;
+    initialZoomedBoard.scrollLeft = 120;
+    initialZoomedBoard.scrollTop = 80;
+    window.scrollTo(0, 200);
     const timings = [];
     for (const refreshRate of [60, 120]) {
         game.board.currentColor = "B";
@@ -435,10 +449,30 @@ test("computer play needs no login on a full board and scaled pointer input pres
             }
         }
         assert.deepEqual(moves, [{ from: 12, to: 13 }]);
+        const zoomedBoard = document.getElementById("playground-id").parentElement;
+        assert.notEqual(zoomedBoard, initialZoomedBoard);
+        assert.equal(zoomedBoard.scrollLeft, 120);
+        assert.equal(zoomedBoard.scrollTop, 80);
+        assert.equal(window.scrollY, 200);
         assert.ok(actionTime >= 830 && actionTime <= 850, `action delay: ${actionTime}ms`);
         assert.ok(moveTime > actionTime + 300, `move completed at ${moveTime}ms`);
         timings.push({ actionTime, moveTime });
     }
     assert.ok(Math.abs(timings[0].actionTime - timings[1].actionTime) <= 17);
     assert.ok(Math.abs(timings[0].moveTime - timings[1].moveTime) <= 34);
+
+    let zoomedBoard = document.getElementById("playground-id").parentElement;
+    zoomedBoard.scrollLeft = 120;
+    zoomedBoard.scrollTop = 80;
+    window.scrollTo(0, 200);
+    find(document.body, element => element.value === "EndGame").listeners.click();
+    zoomedBoard = document.getElementById("playground-id").parentElement;
+    assert.equal(zoomedBoard.scrollLeft, 120);
+    assert.equal(zoomedBoard.scrollTop, 80);
+    assert.equal(window.scrollY, 200);
+    find(document.body, element => element.value === "EndGameNo").listeners.click();
+    zoomedBoard = document.getElementById("playground-id").parentElement;
+    assert.equal(zoomedBoard.scrollLeft, 120);
+    assert.equal(zoomedBoard.scrollTop, 80);
+    find(document.body, element => element.textContent === "Zoom board").listeners.click();
 });

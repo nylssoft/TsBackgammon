@@ -3,6 +3,7 @@ import { utils, _T } from "./Platform";
 import { portalLoginMessage } from "./PortalLogin";
 import { gameModeMessage } from "./GameMode";
 import { resolveBoardGesture } from "./BoardInteraction";
+import { preserveBoardViewport } from "./BoardViewport";
 import "bootstrap/dist/css/bootstrap.min.css";
 import "./Game.css";
 
@@ -1363,7 +1364,7 @@ var backgammon = (() => {
         }
     };
 
-    const renderModel = (m) => {
+    const renderModelContent = (m) => {
         model = m;
         controls.removeAllChildren(document.body);
         helpDiv = undefined;
@@ -1417,6 +1418,10 @@ var backgammon = (() => {
             renderUsername(divMain);
         }
         enablePollState();
+    };
+
+    const renderModel = (m) => {
+        preserveBoardViewport(() => renderModelContent(m));
     };
 
     const onStartComputerGame = () => {
